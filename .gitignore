@@ -1,0 +1,18 @@
+# Node
+node_modules/
+dist/
+.vite/
+
+# Rust
+src-tauri/target/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Gemini CLI Temp
+.gemini/
+
+# Logs
+example_logs/
+*.log

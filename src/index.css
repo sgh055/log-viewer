@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+/* v4: 기본적으로 다크모드는 시스템 설정을 따르지만, 
+   수동 제어를 위해 selector 전략을 사용하려면 아래와 같이 설정합니다. */
+@theme {
+  --color-dark-bg: #1e1e1e;
+}
+
+/* 수동 다크 모드 (html.dark 클래스가 있을 때 적용) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Scrollbar Customization */
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Dark Mode Scrollbar */
+@variant dark {
+  ::-webkit-scrollbar-thumb {
+    background: #424242;
+  }
+}
