@@ -4,19 +4,66 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Virtuoso, VirtuosoHandle } from "react-virtuoso";
 import { 
   Search, FileText, Pause, Trash2, ArrowDown,
-  FolderOpen, X, Plus, Activity, XCircle
+  FolderOpen, X, Plus, Activity, XCircle, Square, Play, Highlighter, Palette
 } from "lucide-react";
 import clsx from "clsx";
-import { useLogStore, LogTab } from "./store";
+import { useLogStore, LogTab, HighlightRule } from "./store";
 import MenuBar from "./components/MenuBar";
+import HighlightSettings from "./components/HighlightSettings";
+import LogLevelSettings from "./components/LogLevelSettings";
 import "./index.css";
 
-// --- Components ---
+// --- Helper for Highlighting & Coloring ---
+
+// Tailwind JIT 클래스 문자열에서 실제 CSS 스타일 객체 추출
+const getStyleFromClass = (className: string): React.CSSProperties => {
+  const style: React.CSSProperties = {};
+  
+  // text-[#hex]
+  const textMatch = className.match(/text-\[#(.[0-9a-fA-F]{6})\]/);
+  if (textMatch) style.color = textMatch[1];
+
+  // bg-[#hex]
+  const bgMatch = className.match(/bg-\[#(.[0-9a-fA-F]{6})\]/);
+  if (bgMatch) style.backgroundColor = bgMatch[1];
+
+  return style;
+};
+
+// 텍스트에서 키워드를 찾아 하이라이트 처리
+const highlightText = (text: string, rules: HighlightRule[]) => {
+  if (!rules || rules.length === 0) return text;
+  const activeRules = rules.filter(r => r.enabled);
+  if (activeRules.length === 0) return text;
+
+  const pattern = new RegExp(`(${activeRules.map(r => r.keyword.replace(/[.*+?^${}()|[\\]/g, '\\$&')).join('|')})`, 'g');
+  const parts = text.split(pattern);
+  
+  return parts.map((part, i) => {
+    const rule = activeRules.find(r => r.keyword === part);
+    if (rule) {
+      const customStyle = getStyleFromClass(rule.colorClass);
+      // 커스텀 색상이면 style 속성 사용, 아니면 className 사용
+      const isCustom = Object.keys(customStyle).length > 0;
+      
+      return (
+        <span 
+          key={i} 
+          className={clsx("font-bold rounded-sm px-0.5", !isCustom && rule.colorClass)}
+          style={isCustom ? customStyle : undefined}
+        >
+          {part}
+        </span>
+      );
+    }
+    return part;
+  });
+};
 
 const LogViewer = ({ tab, isActive }: { tab: LogTab; isActive: boolean }) => {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
-  const { searchTerm, setAutoScroll } = useLogStore();
-  const isAutoScrolling = useRef(false); // 프로그램에 의한 스크롤인지 체크
+  const { searchTerm, setAutoScroll, highlightRules, logLevelRules, isLogColoringEnabled } = useLogStore();
+  const isAutoScrolling = useRef(false);
   
   const filteredLogs = useMemo(() => {
     if (!searchTerm) return tab.lines;
@@ -24,64 +71,85 @@ const LogViewer = ({ tab, isActive }: { tab: LogTab; isActive: boolean }) => {
     return tab.lines.filter(l => l.toLowerCase().includes(lower));
   }, [tab.lines, searchTerm]);
 
-  // Auto-scroll logic
   useEffect(() => {
     if (isActive && tab.autoScroll && virtuosoRef.current && filteredLogs.length > 0) {
-      // 자동 스크롤 플래그 설정 (이벤트 핸들러에서 무시하도록)
       isAutoScrolling.current = true;
-      
       const timer = setTimeout(() => {
         virtuosoRef.current?.scrollToIndex({
           index: filteredLogs.length - 1,
           align: "end",
           behavior: "auto"
         });
-        // 스크롤 완료 후 플래그 해제 (약간의 여유 시간 둠)
         setTimeout(() => { isAutoScrolling.current = false; }, 500);
-      }, 50); // 렌더링 직후 실행을 위한 딜레이
-
+      }, 50);
       return () => clearTimeout(timer);
     }
   }, [filteredLogs.length, tab.autoScroll, isActive]);
 
+  // Dynamic Log Level Styling
   const getLogStyle = (line: string) => {
-    if (line.includes("ERROR") || line.includes("FATAL")) return "text-red-600 dark:text-red-400 bg-red-500/10 border-l-2 border-red-500";
-    if (line.includes("WARN")) return "text-amber-600 dark:text-amber-400 bg-amber-500/10 border-l-2 border-amber-500";
-    if (line.includes("INFO")) return "text-emerald-600 dark:text-emerald-400 border-l-2 border-transparent";
-    if (line.includes("DEBUG")) return "text-blue-600 dark:text-blue-400 border-l-2 border-transparent";
-    return "text-gray-700 dark:text-gray-300 border-l-2 border-transparent";
+    if (!isLogColoringEnabled) {
+      return { className: "text-gray-700 dark:text-gray-300 border-l-2 border-transparent", style: {} };
+    }
+
+    for (const rule of logLevelRules) {
+      if (rule.enabled && line.includes(rule.keyword)) {
+        const customStyle = getStyleFromClass(rule.colorClass);
+        const isCustom = Object.keys(customStyle).length > 0;
+
+        let baseClasses = "border-l-2 border-transparent";
+        
+        if (rule.keyword === 'ERROR' || rule.keyword === 'FATAL' || rule.keyword === 'CRITICAL') {
+             baseClasses = "bg-red-500/10 border-l-2 border-red-500";
+        }
+        if (rule.keyword === 'WARN') {
+             baseClasses = "bg-amber-500/10 border-l-2 border-amber-500";
+        }
+        
+        return {
+          className: clsx(baseClasses, !isCustom && rule.colorClass),
+          style: isCustom ? customStyle : {}
+        };
+      }
+    }
+
+    return { className: "text-gray-700 dark:text-gray-300 border-l-2 border-transparent", style: {} };
   };
 
   return (
     <div className={clsx("h-full w-full", !isActive && "hidden")}>
       {filteredLogs.length === 0 ? (
         <div className="h-full flex items-center justify-center text-gray-500 dark:text-gray-600 text-sm">
-           {searchTerm ? "No results found." : "Waiting for logs..."}
+           {searchTerm ? (
+             <div className="text-center">
+               <p>No matches found for "<span className="text-blue-500 font-bold">{searchTerm}</span>"</p>
+             </div>
+           ) : (
+             tab.isRecording ? "Waiting for logs..." : "Monitoring Stopped"
+           )}
         </div>
       ) : (
         <Virtuoso
           ref={virtuosoRef}
           data={filteredLogs}
-          followOutput={tab.autoScroll ? "auto" : false} // Virtuoso의 내장 기능 활용 시도
+          followOutput={tab.autoScroll ? "auto" : false}
           atBottomStateChange={(atBottom) => {
-            // 자동 스크롤 중이 아닐 때만 반응
-            if (!isAutoScrolling.current) {
-               if (!atBottom) {
-                 // 사용자가 위로 올림 -> 끔
+            if (!isAutoScrolling.current && !atBottom) {
                  setAutoScroll(tab.id, false);
-               } else {
-                 // 사용자가 다시 바닥으로 내림 -> 켬 (선택 사항, 여기서는 켜지 않음)
-                 // 만약 바닥에 닿으면 자동으로 다시 Tailing 하길 원하면 여기서 true로 설정
-                 // setAutoScroll(tab.id, true);
-               }
             }
           }}
-          itemContent={(index, line) => (
-            <div className={clsx("px-4 py-[1px] font-mono text-[12px] leading-5 hover:bg-black/5 dark:hover:bg-white/5 break-all whitespace-pre-wrap", getLogStyle(line))}>
-              <span className="inline-block w-10 text-right mr-3 text-gray-400 dark:text-gray-600 select-none opacity-50">{index + 1}</span>
-              {line}
-            </div>
-          )}
+          itemContent={(index, line) => {
+            const { className, style } = getLogStyle(line);
+            return (
+              <div 
+                className={clsx("px-4 py-[1px] font-mono text-[12px] leading-5 hover:bg-black/5 dark:hover:bg-white/5 break-all whitespace-pre-wrap", className)}
+                style={style}
+              >
+                <span className="inline-block w-10 text-right mr-3 text-gray-400 dark:text-gray-600 select-none opacity-50">{index + 1}</span>
+                {highlightText(line, highlightRules)}
+              </div>
+            );
+          }}
           className="h-full w-full custom-scrollbar"
         />
       )}
@@ -93,7 +161,9 @@ function App() {
   const { 
     tabs, activeTabId, searchTerm, theme,
     addTab, closeTab, setActiveTab, updateLog, truncateLog, 
-    setSearchTerm, clearLogs, setAutoScroll, toggleTheme 
+    setSearchTerm, clearLogs, setAutoScroll, setRecording,
+    isHighlightModalOpen, setHighlightModal,
+    isLogLevelModalOpen, setLogLevelModal
   } = useLogStore();
 
   useEffect(() => {
@@ -109,11 +179,9 @@ function App() {
     const unlistenUpdate = listen<{ path: string; lines: string[] }>("log-update", (event) => {
       updateLog(event.payload.path, event.payload.lines);
     });
-
     const unlistenTrunc = listen<{ path: string }>("log-truncated", (event) => {
       truncateLog(event.payload.path);
     });
-
     return () => {
       unlistenUpdate.then(f => f());
       unlistenTrunc.then(f => f());
@@ -158,7 +226,12 @@ function App() {
                 : "bg-gray-100 dark:bg-[#2d2d2d] text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#2a2d2e]"
             )}
           >
-            <FileText size={13} className={clsx(tab.id === activeTabId ? "text-blue-500 dark:text-blue-400" : "text-gray-400 dark:text-gray-500")} />
+            <div className="relative">
+               <FileText size={13} className={clsx(tab.id === activeTabId ? "text-blue-500 dark:text-blue-400" : "text-gray-400 dark:text-gray-500")} />
+               {!tab.isRecording && (
+                 <div className="absolute -right-1 -bottom-1 w-2 h-2 bg-red-500 rounded-full border border-white dark:border-[#252526]" title="Stopped"></div>
+               )}
+            </div>
             <span className="truncate flex-1" title={tab.path}>{tab.name}</span>
             <button 
               onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
@@ -168,7 +241,6 @@ function App() {
             </button>
           </div>
         ))}
-        
         <button 
           onClick={handleOpenFile}
           className="px-3 h-full hover:bg-gray-200 dark:hover:bg-[#3e3e42] text-gray-500 dark:text-gray-400 flex items-center justify-center transition-colors"
@@ -183,14 +255,18 @@ function App() {
         {activeTab ? (
           <>
             <div className="flex-1 flex items-center gap-2">
-               <div className="relative group">
-                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+               {/* Search */}
+               <div className="relative group flex-1 max-w-md">
+                 <Search className={clsx("absolute left-2 top-1/2 -translate-y-1/2", searchTerm ? "text-blue-500" : "text-gray-400")} size={14} />
                  <input 
                    type="text" 
                    value={searchTerm}
                    onChange={(e) => setSearchTerm(e.target.value)}
-                   placeholder="Search..."
-                   className="bg-white dark:bg-[#1e1e1e] border border-gray-300 dark:border-[#3e3e42] text-sm rounded pl-8 pr-7 py-1 w-64 focus:border-blue-500 dark:focus:border-blue-500 outline-none transition-all placeholder-gray-400 dark:placeholder-gray-600 text-gray-800 dark:text-gray-200"
+                   placeholder="Filter logs..."
+                   className={clsx(
+                     "bg-white dark:bg-[#1e1e1e] border text-sm rounded pl-8 pr-7 py-1 w-full outline-none transition-all text-gray-800 dark:text-gray-200",
+                     searchTerm ? "border-blue-500 ring-1 ring-blue-500/30" : "border-gray-300 dark:border-[#3e3e42] focus:border-blue-500 dark:focus:border-blue-500"
+                   )}
                  />
                  {searchTerm && (
                    <button 
@@ -202,30 +278,71 @@ function App() {
                  )}
                </div>
 
-               <span className="text-xs text-gray-500 dark:text-gray-500 ml-2">
+               <span className="text-xs text-gray-500 dark:text-gray-500 ml-2 whitespace-nowrap">
                  {activeTab.lines.length.toLocaleString()} lines
                </span>
             </div>
 
             <div className="flex items-center gap-1">
               <button 
+                 onClick={() => setHighlightModal(true)}
+                 className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-[#3e3e42] text-gray-500 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors"
+                 title="Highlight Keywords"
+              >
+                <Highlighter size={16} />
+              </button>
+
+              <button 
+                 onClick={() => setLogLevelModal(true)}
+                 className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-[#3e3e42] text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors mr-2"
+                 title="Log Level Colors"
+              >
+                <Palette size={16} />
+              </button>
+
+              <div className="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-2"></div>
+
+              <button 
+                onClick={() => setRecording(activeTab.id, !activeTab.isRecording)}
+                className={clsx(
+                  "flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors border mr-2",
+                  activeTab.isRecording
+                    ? "bg-transparent text-gray-500 dark:text-gray-400 border-transparent hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
+                    : "bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900"
+                )}
+                title={activeTab.isRecording ? "Stop Monitoring" : "Resume Monitoring"}
+              >
+                {activeTab.isRecording ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+                {activeTab.isRecording ? "Stop" : "Resume"}
+              </button>
+
+              <div className="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-2"></div>
+
+              <button 
                 onClick={() => setAutoScroll(activeTab.id, !activeTab.autoScroll)}
+                disabled={!activeTab.isRecording}
                 className={clsx(
                   "flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors border",
-                  activeTab.autoScroll 
-                    ? "bg-white dark:bg-[#1e1e1e] text-green-600 dark:text-green-400 border-green-200 dark:border-green-900" 
-                    : "bg-transparent text-gray-500 dark:text-gray-400 border-transparent hover:bg-gray-200 dark:hover:bg-[#3e3e42]"
+                  !activeTab.isRecording 
+                     ? "opacity-50 cursor-not-allowed text-gray-400 border-transparent"
+                     : activeTab.autoScroll 
+                        ? "bg-white dark:bg-[#1e1e1e] text-green-600 dark:text-green-400 border-green-200 dark:border-green-900" 
+                        : "bg-transparent text-gray-500 dark:text-gray-400 border-transparent hover:bg-gray-200 dark:hover:bg-[#3e3e42]"
                 )}
+                title="Toggle Auto-Scroll"
               >
                 {activeTab.autoScroll ? <Activity size={14} className="animate-pulse" /> : <Pause size={14} />}
                 {activeTab.autoScroll ? "Tailing" : "Paused"}
               </button>
               
-              {/* Jump to Bottom Button */}
               <button 
                 onClick={() => setAutoScroll(activeTab.id, true)}
-                className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-[#3e3e42] text-gray-500 dark:text-gray-400 transition-colors"
-                title="Jump to Bottom (Enable Auto-Scroll)"
+                disabled={!activeTab.isRecording}
+                className={clsx(
+                   "p-1.5 rounded transition-colors",
+                   !activeTab.isRecording ? "opacity-50 cursor-not-allowed text-gray-400" : "hover:bg-gray-200 dark:hover:bg-[#3e3e42] text-gray-500 dark:text-gray-400"
+                )}
+                title="Jump to Bottom"
               >
                 <ArrowDown size={16} />
               </button>
@@ -270,12 +387,25 @@ function App() {
       <footer className="h-6 bg-[#007acc] text-white flex items-center px-3 text-[11px] justify-between select-none transition-colors">
         <div className="flex items-center gap-4">
           <span>Gemini Log Viewer</span>
-          {activeTab && <span className="opacity-80 truncate max-w-md">{activeTab.path}</span>}
+          {activeTab && (
+            <div className="flex items-center gap-2 opacity-80 max-w-md truncate">
+              {activeTab.path}
+              {!activeTab.isRecording && <span className="text-red-300 font-bold px-1 rounded bg-red-900/50">[STOPPED]</span>}
+            </div>
+          )}
         </div>
         <div>
            {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
         </div>
       </footer>
+
+      {/* Global Modals - Controlled by Store */}
+      {isHighlightModalOpen && (
+        <HighlightSettings onClose={() => setHighlightModal(false)} />
+      )}
+      {isLogLevelModalOpen && (
+        <LogLevelSettings onClose={() => setLogLevelModal(false)} />
+      )}
     </div>
   );
 }

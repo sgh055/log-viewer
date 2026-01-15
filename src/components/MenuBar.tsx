@@ -4,14 +4,17 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { 
   File, LogOut, Clock, Trash2, Sun, Moon, 
-  ChevronRight, Layout, Info
+  ChevronRight, Layout, Info, Palette, Highlighter
 } from "lucide-react";
 import clsx from "clsx";
 
 export default function MenuBar() {
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const { addTab, recentFiles, clearRecentFiles, theme, toggleTheme } = useLogStore();
+  const { 
+    addTab, recentFiles, clearRecentFiles, theme, toggleTheme,
+    setLogLevelModal, setHighlightModal 
+  } = useLogStore();
 
   // 외부 클릭 시 메뉴 닫기
   useEffect(() => {
@@ -96,7 +99,7 @@ export default function MenuBar() {
                      <MenuItem 
                         key={i} 
                         label={path.split(/[/\\]/).pop()} // 파일명만 표시
-                        onClick={() => { addTab(path); setActiveMenu(null); }}
+                        onClick={() => { addTab(path); setActiveMenu(null); }} 
                      />
                    ))}
                    <div className="h-px bg-gray-200 dark:bg-[#454545] my-1"></div>
@@ -126,7 +129,20 @@ export default function MenuBar() {
              <MenuItem 
                 label={theme === 'dark' ? "Switch to Light Mode" : "Switch to Dark Mode"} 
                 icon={theme === 'dark' ? Sun : Moon} 
-                onClick={() => { toggleTheme(); setActiveMenu(null); }}
+                onClick={() => { toggleTheme(); setActiveMenu(null); }} 
+             />
+             <div className="h-px bg-gray-200 dark:bg-[#454545] my-1"></div>
+             
+             {/* New Settings Items */}
+             <MenuItem 
+                label="Log Level Colors..." 
+                icon={Palette} 
+                onClick={() => { setLogLevelModal(true); setActiveMenu(null); }} 
+             />
+             <MenuItem 
+                label="Highlight Rules..." 
+                icon={Highlighter} 
+                onClick={() => { setHighlightModal(true); setActiveMenu(null); }} 
              />
            </div>
         )}
