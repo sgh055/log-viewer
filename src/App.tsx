@@ -7,6 +7,7 @@ import {
   FolderOpen, X, Plus, Activity, XCircle, Square, Play, Highlighter, Palette
 } from "lucide-react";
 import clsx from "clsx";
+import Ansi from "ansi-to-react"; 
 import { useLogStore, LogTab, HighlightRule } from "./store";
 import MenuBar from "./components/MenuBar";
 import HighlightSettings from "./components/HighlightSettings";
@@ -15,35 +16,33 @@ import "./index.css";
 
 // --- Helper for Highlighting & Coloring ---
 
-// Tailwind JIT 클래스 문자열에서 실제 CSS 스타일 객체 추출
 const getStyleFromClass = (className: string): React.CSSProperties => {
   const style: React.CSSProperties = {};
-  
-  // text-[#hex]
-  const textMatch = className.match(/text-\[#(.[0-9a-fA-F]{6})\]/);
+  const textMatch = className.match(/text-\[#(.[0-9a-fA-F]{6})\]/); 
   if (textMatch) style.color = textMatch[1];
-
-  // bg-[#hex]
-  const bgMatch = className.match(/bg-\[#(.[0-9a-fA-F]{6})\]/);
+  const bgMatch = className.match(/bg-\[#(.[0-9a-fA-F]{6})\]/); 
   if (bgMatch) style.backgroundColor = bgMatch[1];
-
   return style;
 };
 
-// 텍스트에서 키워드를 찾아 하이라이트 처리
+// 텍스트에서 키워드를 찾아 하이라이트 처리 + ANSI Parsing
 const highlightText = (text: string, rules: HighlightRule[]) => {
+  // 1. ANSI 코드가 포함되어 있는지 확인 (간단한 체크)
+  if (text.includes('\x1b[') || text.includes('\u001b[')) {
+    return <Ansi>{text}</Ansi>;
+  }
+
   if (!rules || rules.length === 0) return text;
   const activeRules = rules.filter(r => r.enabled);
   if (activeRules.length === 0) return text;
 
-  const pattern = new RegExp(`(${activeRules.map(r => r.keyword.replace(/[.*+?^${}()|[\\]/g, '\\$&')).join('|')})`, 'g');
+  const pattern = new RegExp(`(${activeRules.map(r => r.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
   const parts = text.split(pattern);
   
   return parts.map((part, i) => {
     const rule = activeRules.find(r => r.keyword === part);
     if (rule) {
       const customStyle = getStyleFromClass(rule.colorClass);
-      // 커스텀 색상이면 style 속성 사용, 아니면 className 사용
       const isCustom = Object.keys(customStyle).length > 0;
       
       return (
@@ -56,7 +55,7 @@ const highlightText = (text: string, rules: HighlightRule[]) => {
         </span>
       );
     }
-    return part;
+    return <span key={i}>{part}</span>;
   });
 };
 
@@ -227,7 +226,7 @@ function App() {
             )}
           >
             <div className="relative">
-               <FileText size={13} className={clsx(tab.id === activeTabId ? "text-blue-500 dark:text-blue-400" : "text-gray-400 dark:text-gray-500")} />
+               <FileText size={13} className={clsx(tab.id === activeTabId ? "text-blue-500 dark:text-blue-400" : "text-gray-400 dark:text-gray-500")}/>
                {!tab.isRecording && (
                  <div className="absolute -right-1 -bottom-1 w-2 h-2 bg-red-500 rounded-full border border-white dark:border-[#252526]" title="Stopped"></div>
                )}
