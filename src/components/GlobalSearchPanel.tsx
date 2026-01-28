@@ -1,5 +1,5 @@
-import { useRef, useMemo, useEffect } from "react";
-import { Search, X, FileText } from "lucide-react";
+import { useRef, useMemo, useEffect, useState } from "react";
+import { Search, X, FileText, ChevronRight, ChevronDown } from "lucide-react";
 import { useLogStore } from "../store";
 
 interface SearchResult {
@@ -20,6 +20,9 @@ export default function GlobalSearchPanel() {
         setSearchTerm
     } = useLogStore();
 
+    // State to track collapsed tabs
+    const [collapsedTabs, setCollapsedTabs] = useState<Set<string>>(new Set());
+
     // Auto-focus input when panel opens
     useEffect(() => {
         if (isGlobalSearchOpen && inputRef.current) {
@@ -27,12 +30,13 @@ export default function GlobalSearchPanel() {
         }
     }, [isGlobalSearchOpen]);
 
+    // Reset collapsed state when search term changes
+    useEffect(() => {
+        setCollapsedTabs(new Set());
+    }, [globalSearchTerm]);
+
     // Search across all tabs
     const searchResults = useMemo<SearchResult[]>(() => {
-        // ... (memo logic omitted, assumes it's unchanged if I don't touch it? No wait, replace_file_content replaces the whole chunk)
-        // I should probably use a smaller chunk or be careful.
-        // Actually, let's target just the store destructuring and handleResultClick separately if possible, or one larger block.
-        // Using one larger block for safety.
         if (!globalSearchTerm || globalSearchTerm.length < 2) return [];
 
         const results: SearchResult[] = [];
@@ -73,6 +77,18 @@ export default function GlobalSearchPanel() {
         setTimeout(() => {
             window.dispatchEvent(new CustomEvent('go-to-line', { detail: { lineIndex } }));
         }, 50);
+    };
+
+    const toggleCollapse = (tabId: string) => {
+        setCollapsedTabs(prev => {
+            const newSet = new Set(prev);
+            if (newSet.has(tabId)) {
+                newSet.delete(tabId);
+            } else {
+                newSet.add(tabId);
+            }
+            return newSet;
+        });
     };
 
     const highlightMatch = (text: string, searchTerm: string) => {
@@ -139,37 +155,48 @@ export default function GlobalSearchPanel() {
                     </div>
                 ) : (
                     <div className="py-2">
-                        {searchResults.map(result => (
-                            <div key={result.tabId} className="mb-1">
-                                {/* File Header */}
-                                <div className="sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-gray-100 dark:bg-[#2d2d2d] border-y border-gray-100 dark:border-[#333] text-xs font-semibold text-gray-700 dark:text-gray-300">
-                                    <FileText size={13} className="text-blue-500" />
-                                    <span>{result.tabName}</span>
-                                    <span className="text-gray-400 font-normal ml-auto text-[10px]">{result.path}</span>
-                                    <span className="bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-1.5 rounded-full text-[10px]">
-                                        {result.matches.length}
-                                    </span>
-                                </div>
+                        {searchResults.map(result => {
+                            const isCollapsed = collapsedTabs.has(result.tabId);
+                            return (
+                                <div key={result.tabId} className="mb-1">
+                                    {/* File Header */}
+                                    <div
+                                        className="sticky top-0 z-10 flex items-center gap-1 px-2 py-1.5 bg-gray-100 dark:bg-[#2d2d2d] border-y border-gray-100 dark:border-[#333] text-xs font-semibold text-gray-700 dark:text-gray-300 cursor-pointer hover:bg-gray-200 dark:hover:bg-[#383838] transition-colors"
+                                        onClick={() => toggleCollapse(result.tabId)}
+                                    >
+                                        <div className="p-0.5 text-gray-500">
+                                            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                                        </div>
+                                        <FileText size={13} className="text-blue-500" />
+                                        <span>{result.tabName}</span>
+                                        <span className="text-gray-400 font-normal ml-auto text-[10px]">{result.path}</span>
+                                        <span className="bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-1.5 rounded-full text-[10px]">
+                                            {result.matches.length}
+                                        </span>
+                                    </div>
 
-                                {/* Matches */}
-                                <div className="mt-0.5">
-                                    {result.matches.map((match, idx) => (
-                                        <button
-                                            key={`${result.tabId}-${idx}`}
-                                            onClick={() => handleResultClick(result.tabId, match.lineIndex)}
-                                            className="group w-full flex items-baseline gap-3 px-8 py-1 hover:bg-blue-50 dark:hover:bg-[#094771] text-left transition-colors border-l-[3px] border-transparent hover:border-blue-500"
-                                        >
-                                            <span className="text-[11px] text-gray-400 dark:text-gray-500 font-mono min-w-[30px] text-right select-none">
-                                                {match.lineIndex + 1}
-                                            </span>
-                                            <span className="text-xs text-gray-600 dark:text-gray-300 font-mono truncate w-full pr-4 leading-relaxed">
-                                                {highlightMatch(match.lineContent, globalSearchTerm)}
-                                            </span>
-                                        </button>
-                                    ))}
+                                    {/* Matches */}
+                                    {!isCollapsed && (
+                                        <div className="mt-0.5">
+                                            {result.matches.map((match, idx) => (
+                                                <button
+                                                    key={`${result.tabId}-${idx}`}
+                                                    onClick={() => handleResultClick(result.tabId, match.lineIndex)}
+                                                    className="group w-full flex items-baseline gap-3 px-8 py-1 hover:bg-blue-50 dark:hover:bg-[#094771] text-left transition-colors border-l-[3px] border-transparent hover:border-blue-500"
+                                                >
+                                                    <span className="text-[11px] text-gray-400 dark:text-gray-500 font-mono min-w-[30px] text-right select-none">
+                                                        {match.lineIndex + 1}
+                                                    </span>
+                                                    <span className="text-xs text-gray-600 dark:text-gray-300 font-mono truncate w-full pr-4 leading-relaxed">
+                                                        {highlightMatch(match.lineContent, globalSearchTerm)}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
