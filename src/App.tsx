@@ -17,7 +17,7 @@ import LogLevelSettings from "./components/LogLevelSettings";
 import GoToLineModal from "./components/GoToLineModal";
 import ContextMenu from "./components/ContextMenu";
 import LogLevelFilter from "./components/LogLevelFilter";
-import GlobalSearchModal from "./components/GlobalSearchModal";
+import GlobalSearchPanel from "./components/GlobalSearchPanel";
 import "./index.css";
 
 // OS Detection for keyboard shortcuts display
@@ -42,12 +42,7 @@ const highlightText = (
   searchTerm?: string,
   isSearchHighlight?: boolean
 ) => {
-  // 1. ANSI 코드가 포함되어 있는지 확인 (간단한 체크)
-  if (text.includes('\x1b[') || text.includes('\u001b[')) {
-    return <Ansi>{text}</Ansi>;
-  }
-
-  // 2. 검색어 하이라이트 (highlight 모드일 때)
+  // 1. 검색어 하이라이트 (최우선 순위)
   if (isSearchHighlight && searchTerm) {
     const searchRegex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
     const parts = text.split(searchRegex);
@@ -59,10 +54,25 @@ const highlightText = (
           </span>
         );
       }
-      return <span key={i}>{part}</span>;
+      // 검색어가 아닌 부분은 ANSI 처리 또는 규칙 하이라이트 적용
+      // 재귀적으로 호출하지 않고 여기서 바로 처리 (무한 루프 방지 및 단순화)
+      if (part.includes('\x1b[') || part.includes('\u001b[')) {
+        return <Ansi key={i}>{part}</Ansi>;
+      }
+      // ANSI가 없으면 규칙 하이라이트 적용 (단, 여기서 또 split하면 복잡해지므로 일단 텍스트로 렌더링하거나 간단히 처리)
+      // 정확한 동작을 위해 highlightRules 적용 로직을 분리하는게 좋지만, 
+      // 현재 구조상 검색어 하이라이트 모드일때는 검색어만 강조하는게 깔끔할 수 있음.
+      // 하지만 규칙 하이라이트도 유지하고 싶다면 아래 로직 사용.
+      return <span key={i}>{highlightText(part, rules, undefined, false)}</span>;
     });
   }
 
+  // 2. ANSI 코드가 포함되어 있는지 확인
+  if (text.includes('\x1b[') || text.includes('\u001b[')) {
+    return <Ansi>{text}</Ansi>;
+  }
+
+  // 3. 하이라이트 규칙 적용
   if (!rules || rules.length === 0) return text;
   const activeRules = rules.filter(r => r.enabled);
   if (activeRules.length === 0) return text;
@@ -683,40 +693,45 @@ function App() {
         )}
       </div>
 
-      <main className="flex-1 relative bg-white dark:bg-[#1e1e1e] transition-colors">
-        {tabs.length > 0 ? (
-          tabs.map(tab => (
-            <LogViewer
-              key={tab.id}
-              tab={tab}
-              isActive={tab.id === activeTabId}
-              goToLineIndex={tab.id === activeTabId ? goToLineIndex : null}
-              onGoToLineComplete={() => setGoToLineIndex(null)}
-            />
-          ))
-        ) : (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 gap-4 transition-colors">
-            <div className="w-20 h-20 rounded-full bg-gray-100 dark:bg-[#252526] flex items-center justify-center shadow-inner">
-              <FolderOpen size={40} className="opacity-50" />
+      <main className="flex-1 relative bg-white dark:bg-[#1e1e1e] transition-colors flex flex-col min-h-0">
+        <div className="flex-1 relative min-h-0">
+          {tabs.length > 0 ? (
+            tabs.map(tab => (
+              <LogViewer
+                key={tab.id}
+                tab={tab}
+                isActive={tab.id === activeTabId}
+                goToLineIndex={tab.id === activeTabId ? goToLineIndex : null}
+                onGoToLineComplete={() => setGoToLineIndex(null)}
+              />
+            ))
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 gap-4 transition-colors">
+              <div className="w-20 h-20 rounded-full bg-gray-100 dark:bg-[#252526] flex items-center justify-center shadow-inner">
+                <FolderOpen size={40} className="opacity-50" />
+              </div>
+              <p className="text-sm">Open a log file to start monitoring</p>
+              <p className="text-xs text-gray-400">or drag and drop files here</p>
+              <button
+                onClick={handleOpenFile}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-lg"
+              >
+                Open File
+              </button>
+              <div className="mt-4 text-xs text-gray-400 space-y-1">
+                <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+O</kbd> Open file</p>
+                <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+F</kbd> Search</p>
+                <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+G</kbd> Go to line</p>
+              </div>
             </div>
-            <p className="text-sm">Open a log file to start monitoring</p>
-            <p className="text-xs text-gray-400">or drag and drop files here</p>
-            <button
-              onClick={handleOpenFile}
-              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-lg"
-            >
-              Open File
-            </button>
-            <div className="mt-4 text-xs text-gray-400 space-y-1">
-              <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+O</kbd> Open file</p>
-              <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+F</kbd> Search</p>
-              <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+G</kbd> Go to line</p>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Global Search Panel (Persistent at bottom) */}
+        <GlobalSearchPanel />
       </main>
 
-      <footer className="h-6 bg-[#007acc] text-white flex items-center px-3 text-[11px] justify-between select-none transition-colors">
+      <footer className="h-6 bg-[#007acc] text-white flex items-center px-3 text-[11px] justify-between select-none transition-colors shrink-0 z-20">
         <div className="flex items-center gap-4">
           <span>Log Viewer</span>
           {activeTab && (
@@ -746,9 +761,6 @@ function App() {
           maxLine={activeTab.lines.length}
         />
       )}
-
-      {/* Global Search Modal */}
-      <GlobalSearchModal />
     </div>
   );
 }
