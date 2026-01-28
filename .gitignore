@@ -16,3 +16,7 @@ Thumbs.db
 # Logs
 example_logs/
 *.log
+
+# Editor
+.vscode/
+.idea/
