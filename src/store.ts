@@ -17,6 +17,11 @@ export interface LogLevelRule {
   enabled: boolean;
 }
 
+export interface Bookmark {
+  lineIndex: number;
+  label?: string;
+}
+
 export interface LogTab {
   id: string;
   path: string;
@@ -26,7 +31,16 @@ export interface LogTab {
   isRecording: boolean;
   autoScroll: boolean;
   scrollTop: number;
+  unreadCount: number;
+  bookmarks: Bookmark[];
+  logLevelFilter: LogLevel[];
 }
+
+export type LineSpacing = 'compact' | 'comfortable';
+
+// Default enabled log levels for filtering
+export const LOG_LEVELS = ['ERROR', 'FATAL', 'WARN', 'INFO', 'DEBUG', 'TRACE'] as const;
+export type LogLevel = typeof LOG_LEVELS[number];
 
 interface LogStore {
   tabs: LogTab[];
@@ -34,7 +48,7 @@ interface LogStore {
   searchTerm: string;
   theme: 'dark' | 'light';
   recentFiles: string[];
-  
+
   // Rules
   highlightRules: HighlightRule[];
   logLevelRules: LogLevelRule[];
@@ -43,6 +57,17 @@ interface LogStore {
   // UI States (Modals) - 전역 관리
   isHighlightModalOpen: boolean;
   isLogLevelModalOpen: boolean;
+  isGoToLineModalOpen: boolean;
+  isGlobalSearchOpen: boolean;
+
+  // Search
+  isRegexSearch: boolean;
+  searchMatchIndex: number;
+  globalSearchTerm: string;
+
+  // Display Settings
+  lineSpacing: LineSpacing;
+  fontSize: number;
 
   // Actions
   addTab: (path: string) => Promise<void>;
@@ -56,7 +81,8 @@ interface LogStore {
   clearLogs: (id: string) => void;
   toggleTheme: () => void;
   clearRecentFiles: () => void;
-  
+  clearUnread: (id: string) => void;
+
   // Highlight Actions
   addHighlightRule: (keyword: string, colorClass: string) => void;
   removeHighlightRule: (id: string) => void;
@@ -71,6 +97,29 @@ interface LogStore {
   // UI Actions
   setHighlightModal: (isOpen: boolean) => void;
   setLogLevelModal: (isOpen: boolean) => void;
+  setGoToLineModal: (isOpen: boolean) => void;
+
+  // Search Actions
+  toggleRegexSearch: () => void;
+  setSearchMatchIndex: (index: number) => void;
+  nextSearchMatch: () => void;
+  prevSearchMatch: () => void;
+
+  // Display Actions
+  setLineSpacing: (spacing: LineSpacing) => void;
+  setFontSize: (size: number) => void;
+
+  // Bookmark Actions
+  toggleBookmark: (tabId: string, lineIndex: number) => void;
+  clearBookmarks: (tabId: string) => void;
+
+  // Log Level Filter Actions (per-tab)
+  toggleLogLevelFilter: (tabId: string, level: LogLevel) => void;
+  setAllLogLevels: (tabId: string, enabled: boolean) => void;
+
+  // Global Search Actions
+  setGlobalSearchOpen: (isOpen: boolean) => void;
+  setGlobalSearchTerm: (term: string) => void;
 }
 
 const DEFAULT_LOG_LEVELS: LogLevelRule[] = [
@@ -93,10 +142,21 @@ export const useLogStore = create<LogStore>()(
       highlightRules: [],
       logLevelRules: DEFAULT_LOG_LEVELS,
       isLogColoringEnabled: true,
-      
+
       // UI States Initial Values
       isHighlightModalOpen: false,
       isLogLevelModalOpen: false,
+      isGoToLineModalOpen: false,
+      isGlobalSearchOpen: false,
+
+      // Search
+      isRegexSearch: false,
+      searchMatchIndex: 0,
+      globalSearchTerm: '',
+
+      // Display Settings
+      lineSpacing: 'comfortable' as LineSpacing,
+      fontSize: 12,
 
       addTab: async (path: string) => {
         const { tabs, setActiveTab, recentFiles } = get();
@@ -121,6 +181,9 @@ export const useLogStore = create<LogStore>()(
           isRecording: true,
           autoScroll: true,
           scrollTop: 0,
+          unreadCount: 0,
+          bookmarks: [],
+          logLevelFilter: [...LOG_LEVELS],
         };
 
         set({ tabs: [...tabs, newTab], activeTabId: newId });
@@ -143,7 +206,7 @@ export const useLogStore = create<LogStore>()(
         set(state => {
           const newTabs = state.tabs.filter(t => t.id !== id);
           let newActiveId = state.activeTabId;
-          
+
           if (state.activeTabId === id) {
             newActiveId = newTabs.length > 0 ? newTabs[newTabs.length - 1].id : null;
           }
@@ -157,11 +220,13 @@ export const useLogStore = create<LogStore>()(
         set(state => ({
           tabs: state.tabs.map(t => {
             if (t.path === path && t.isRecording) {
-                const updatedLines = [...t.lines, ...newLines];
-                if (updatedLines.length > 100000) {
-                    return { ...t, lines: updatedLines.slice(-100000) };
-                }
-                return { ...t, lines: updatedLines };
+              const updatedLines = [...t.lines, ...newLines];
+              const isActive = t.id === state.activeTabId;
+              const newUnread = isActive ? 0 : t.unreadCount + newLines.length;
+              if (updatedLines.length > 100000) {
+                return { ...t, lines: updatedLines.slice(-100000), unreadCount: newUnread };
+              }
+              return { ...t, lines: updatedLines, unreadCount: newUnread };
             }
             return t;
           })
@@ -187,7 +252,7 @@ export const useLogStore = create<LogStore>()(
       },
 
       setSearchTerm: (term: string) => set({ searchTerm: term }),
-      
+
       clearLogs: (id: string) => {
         set(state => ({
           tabs: state.tabs.map(t => t.id === id ? { ...t, lines: [] } : t)
@@ -195,7 +260,7 @@ export const useLogStore = create<LogStore>()(
       },
 
       toggleTheme: () => set((state) => ({ theme: state.theme === 'dark' ? 'light' : 'dark' })),
-      
+
       clearRecentFiles: () => set({ recentFiles: [] }),
 
       addHighlightRule: (keyword, colorClass) => {
@@ -234,15 +299,87 @@ export const useLogStore = create<LogStore>()(
       // UI Actions Implementation
       setHighlightModal: (isOpen) => set({ isHighlightModalOpen: isOpen }),
       setLogLevelModal: (isOpen) => set({ isLogLevelModalOpen: isOpen }),
+      setGoToLineModal: (isOpen) => set({ isGoToLineModalOpen: isOpen }),
+
+      // Clear Unread
+      clearUnread: (id) => {
+        set(state => ({
+          tabs: state.tabs.map(t => t.id === id ? { ...t, unreadCount: 0 } : t)
+        }));
+      },
+
+      // Search Actions
+      toggleRegexSearch: () => set(state => ({ isRegexSearch: !state.isRegexSearch })),
+      setSearchMatchIndex: (index) => set({ searchMatchIndex: index }),
+      nextSearchMatch: () => set(state => ({ searchMatchIndex: state.searchMatchIndex + 1 })),
+      prevSearchMatch: () => set(state => ({ searchMatchIndex: Math.max(0, state.searchMatchIndex - 1) })),
+
+      // Display Actions
+      setLineSpacing: (spacing) => set({ lineSpacing: spacing }),
+      setFontSize: (size) => set({ fontSize: Math.min(24, Math.max(10, size)) }),
+
+      // Bookmark Actions
+      toggleBookmark: (tabId, lineIndex) => {
+        set(state => ({
+          tabs: state.tabs.map(t => {
+            if (t.id === tabId) {
+              const exists = t.bookmarks.some(b => b.lineIndex === lineIndex);
+              const newBookmarks = exists
+                ? t.bookmarks.filter(b => b.lineIndex !== lineIndex)
+                : [...t.bookmarks, { lineIndex }];
+              return { ...t, bookmarks: newBookmarks };
+            }
+            return t;
+          })
+        }));
+      },
+      clearBookmarks: (tabId) => {
+        set(state => ({
+          tabs: state.tabs.map(t => t.id === tabId ? { ...t, bookmarks: [] } : t)
+        }));
+      },
+
+      // Log Level Filter Actions (per-tab)
+      toggleLogLevelFilter: (tabId, level) => {
+        set(state => ({
+          tabs: state.tabs.map(t => {
+            if (t.id === tabId) {
+              const exists = t.logLevelFilter.includes(level);
+              return {
+                ...t,
+                logLevelFilter: exists
+                  ? t.logLevelFilter.filter(l => l !== level)
+                  : [...t.logLevelFilter, level]
+              };
+            }
+            return t;
+          })
+        }));
+      },
+      setAllLogLevels: (tabId, enabled) => {
+        set(state => ({
+          tabs: state.tabs.map(t =>
+            t.id === tabId
+              ? { ...t, logLevelFilter: enabled ? [...LOG_LEVELS] : [] }
+              : t
+          )
+        }));
+      },
+
+      // Global Search Actions
+      setGlobalSearchOpen: (isOpen) => set({ isGlobalSearchOpen: isOpen }),
+      setGlobalSearchTerm: (term) => set({ globalSearchTerm: term }),
     }),
     {
       name: 'log-viewer-storage',
       partialize: (state) => ({
-        theme: state.theme, 
+        theme: state.theme,
         recentFiles: state.recentFiles,
         highlightRules: state.highlightRules,
         logLevelRules: state.logLevelRules,
-        isLogColoringEnabled: state.isLogColoringEnabled
+        isLogColoringEnabled: state.isLogColoringEnabled,
+        lineSpacing: state.lineSpacing,
+        fontSize: state.fontSize
       }),
     }
   )

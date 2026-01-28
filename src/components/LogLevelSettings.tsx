@@ -73,7 +73,7 @@ export default function LogLevelSettings({ onClose }: { onClose: () => void }) {
               <select 
                 value={newColor}
                 onChange={e => setNewColor(e.target.value)}
-                className="px-3 py-2 bg-gray-50 dark:bg-[#1e1e1e] border border-gray-300 dark:border-[#3e3e42] rounded text-sm focus:border-blue-500 outline-none text-gray-800 dark:text-gray-200"
+                className="px-3 py-2 bg-gray-50 dark:bg-[#1e1e1e] border border-gray-300 dark:border-[#3e3e42] rounded text-sm focus:border-blue-500 outline-none text-gray-800 dark:text-gray-200 shadow-none"
               >
                 {PRESET_COLORS.map(c => (
                   <option key={c.value} value={c.value}>{c.label}</option>
