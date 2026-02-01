@@ -47,7 +47,8 @@
     "longDescription": "A powerful real-time log monitoring desktop application with VS Code-style UI, keyword highlighting, log level filtering, and global search.",
     "copyright": "© 2026 LogViewer",
     "macOS": {
-      "minimumSystemVersion": "10.15"
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
     },
     "windows": {
       "wix": null,

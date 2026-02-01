@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:internal": "sh scripts/build-internal.sh",
     "preview": "vite preview",
     "tauri": "tauri"
   },
