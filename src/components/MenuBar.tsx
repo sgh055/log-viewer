@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   File, LogOut, Clock, Trash2, Sun, Moon,
-  ChevronRight, Layout, Info, Palette, Highlighter
+  ChevronRight, Layout, Info, Palette, Highlighter, Server
 } from "lucide-react";
 import clsx from "clsx";
 
@@ -17,7 +17,7 @@ export default function MenuBar() {
   const menuRef = useRef<HTMLDivElement>(null);
   const {
     addTab, recentFiles, clearRecentFiles, theme, toggleTheme,
-    setLogLevelModal, setHighlightModal, setLineSpacing, setGoToLineModal
+    setLogLevelModal, setHighlightModal, setLineSpacing, setGoToLineModal, setSSHModal
   } = useLogStore();
 
   // 외부 클릭 시 메뉴 닫기
@@ -104,6 +104,7 @@ export default function MenuBar() {
         {activeMenu === 'file' && (
           <div className="absolute top-full left-0 mt-1 bg-white dark:bg-[#252526] border border-gray-200 dark:border-[#454545] shadow-xl rounded-md py-1 z-50 min-w-[220px]">
             <MenuItem label="Open File..." icon={File} shortcut={`${modKey}+O`} onClick={handleOpenFile} />
+            <MenuItem label="Connect via SSH..." icon={Server} onClick={() => { setSSHModal(true); setActiveMenu(null); }} />
 
             <MenuItem label="Open Recent" icon={Clock} subMenu={
               recentFiles.length > 0 ? (

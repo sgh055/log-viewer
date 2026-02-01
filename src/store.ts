@@ -1,7 +1,17 @@
+// ... imports
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 import { invoke } from '@tauri-apps/api/core';
 import { persist } from 'zustand/middleware';
+
+export interface SSHConfig {
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  privateKeyPath?: string;
+  remotePath: string;
+}
 
 export interface HighlightRule {
   id: string;
@@ -24,8 +34,10 @@ export interface Bookmark {
 
 export interface LogTab {
   id: string;
-  path: string;
+  path: string; // For SSH, this will be a URI key
   name: string;
+  source: 'local' | 'ssh';
+  sshConfig?: SSHConfig;
   lines: string[];
   isTailing: boolean;
   isRecording: boolean;
@@ -71,6 +83,7 @@ interface LogStore {
 
   // Actions
   addTab: (path: string) => Promise<void>;
+  addSSHTab: (config: SSHConfig) => Promise<void>;
   closeTab: (id: string) => void;
   setActiveTab: (id: string) => void;
   updateLog: (path: string, newLines: string[]) => void;
@@ -120,6 +133,13 @@ interface LogStore {
   // Global Search Actions
   setGlobalSearchOpen: (isOpen: boolean) => void;
   setGlobalSearchTerm: (term: string) => void;
+
+  isSSHModalOpen: boolean;
+  setSSHModal: (isOpen: boolean) => void;
+
+  recentSSHConnections: SSHConfig[];
+  addRecentSSHConnection: (config: SSHConfig) => void;
+  removeRecentSSHConnection: (host: string) => void;
 }
 
 const DEFAULT_LOG_LEVELS: LogLevelRule[] = [
@@ -148,6 +168,7 @@ export const useLogStore = create<LogStore>()(
       isLogLevelModalOpen: false,
       isGoToLineModalOpen: false,
       isGlobalSearchOpen: false,
+      isSSHModalOpen: false,
 
       // Search
       isRegexSearch: false,
@@ -176,6 +197,7 @@ export const useLogStore = create<LogStore>()(
           id: newId,
           path,
           name,
+          source: 'local',
           lines: [],
           isTailing: true,
           isRecording: true,
@@ -202,6 +224,66 @@ export const useLogStore = create<LogStore>()(
         }
       },
 
+      addSSHTab: async (config: SSHConfig) => {
+        const { tabs, setActiveTab } = get();
+        const uri = `ssh://${config.username}@${config.host}:${config.port}${config.remotePath}`;
+
+        const existing = tabs.find(t => t.path === uri);
+        if (existing) {
+          setActiveTab(existing.id);
+          return;
+        }
+
+        const newId = uuidv4();
+        // Name format: hostname:remoteFile
+        const name = `${config.host}:${config.remotePath.split('/').pop()}`;
+
+        const newTab: LogTab = {
+          id: newId,
+          path: uri,
+          name,
+          source: 'ssh',
+          sshConfig: config,
+          lines: [`Connecting to ${config.host}...`],
+          isTailing: true,
+          isRecording: true,
+          autoScroll: true,
+          scrollTop: 0,
+          unreadCount: 0,
+          bookmarks: [],
+          logLevelFilter: [...LOG_LEVELS],
+        };
+
+        set({ tabs: [...tabs, newTab], activeTabId: newId });
+
+        // Invoke backend SSH tail
+        // Map config fields to snake_case for Rust if needed, but Tauri/serde handles camelCase to struct mapping if configured or defaults. 
+        // My rust struct has snake_case fields. Tauri usually converts camelCase to snake_case automatically for struct fields in arguments? 
+        // Actually, for struct argument, I should check. 
+        // Tauri's `rename_all` default is usually relevant.
+        // Let's manually map to snake_case object to be safe for the Rust struct.
+        const rustConfig = {
+          host: config.host,
+          port: config.port,
+          username: config.username,
+          password: config.password || null,
+          private_key_path: config.privateKeyPath || null,
+        };
+
+        try {
+          await invoke("start_ssh_tail", {
+            frontendPath: uri,
+            config: rustConfig,
+            remotePath: config.remotePath
+          });
+        } catch (e) {
+          console.error("Failed to start SSH tail", e);
+          set(state => ({
+            tabs: state.tabs.map(t => t.id === newId ? { ...t, lines: [`Error starting SSH tail: ${e}`] } : t)
+          }));
+        }
+      },
+
       closeTab: (id: string) => {
         set(state => {
           const newTabs = state.tabs.filter(t => t.id !== id);
@@ -214,6 +296,7 @@ export const useLogStore = create<LogStore>()(
         });
       },
 
+      // ... existing code ...
       setActiveTab: (id: string) => set({ activeTabId: id }),
 
       updateLog: (path: string, newLines: string[]) => {
@@ -369,12 +452,36 @@ export const useLogStore = create<LogStore>()(
       // Global Search Actions
       setGlobalSearchOpen: (isOpen) => set({ isGlobalSearchOpen: isOpen }),
       setGlobalSearchTerm: (term) => set({ globalSearchTerm: term }),
+
+      // SSH Modal Action
+      setSSHModal: (isOpen: boolean) => set({ isSSHModalOpen: isOpen }),
+
+      recentSSHConnections: [],
+      addRecentSSHConnection: (config) => {
+        const { recentSSHConnections } = get();
+        // User wants to store the specific file path too.
+        // Store unique by host+username+remotePath.
+
+        const newEntry = config;
+
+        const filtered = recentSSHConnections.filter(c =>
+          !(c.host === config.host && c.username === config.username && c.remotePath === config.remotePath)
+        );
+
+        set({ recentSSHConnections: [newEntry, ...filtered].slice(0, 10) });
+      },
+      removeRecentSSHConnection: (host) => {
+        set(state => ({
+          recentSSHConnections: state.recentSSHConnections.filter(c => c.host !== host)
+        }));
+      },
     }),
     {
       name: 'log-viewer-storage',
       partialize: (state) => ({
         theme: state.theme,
         recentFiles: state.recentFiles,
+        recentSSHConnections: state.recentSSHConnections,
         highlightRules: state.highlightRules,
         logLevelRules: state.logLevelRules,
         isLogColoringEnabled: state.isLogColoringEnabled,
@@ -384,3 +491,4 @@ export const useLogStore = create<LogStore>()(
     }
   )
 );
+

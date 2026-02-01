@@ -6,7 +6,7 @@ import { Virtuoso, VirtuosoHandle } from "react-virtuoso";
 import {
   Search, FileText, Pause, Trash2, ArrowDown,
   FolderOpen, X, Plus, Activity, XCircle, Square, Play, Highlighter, Palette,
-  Regex, Type, Minus
+  Regex, Type, Minus, Server
 } from "lucide-react";
 import clsx from "clsx";
 import Ansi from "@motionsignaltechnologies/ansi-to-react";
@@ -18,6 +18,7 @@ import GoToLineModal from "./components/GoToLineModal";
 import ContextMenu from "./components/ContextMenu";
 import LogLevelFilter from "./components/LogLevelFilter";
 import GlobalSearchPanel from "./components/GlobalSearchPanel";
+import { SSHConnectionModal } from "./components/SSHConnectionModal";
 import "./index.css";
 
 // OS Detection for keyboard shortcuts display
@@ -305,7 +306,7 @@ function App() {
     isGlobalSearchOpen, setGlobalSearchOpen,
     isRegexSearch, toggleRegexSearch,
     lineSpacing, setLineSpacing, fontSize, setFontSize,
-    clearUnread
+    clearUnread, isSSHModalOpen, setSSHModal, addSSHTab
   } = useLogStore();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -477,6 +478,7 @@ function App() {
           <div
             key={tab.id}
             onClick={() => handleTabClick(tab.id)}
+            onContextMenu={(e) => e.preventDefault()}
             className={clsx(
               "flex items-center gap-2 px-3 h-full min-w-[120px] max-w-[200px] text-xs cursor-pointer border-r border-gray-200 dark:border-[#1e1e1e] select-none group transition-colors",
               tab.id === activeTabId
@@ -712,12 +714,22 @@ function App() {
               </div>
               <p className="text-sm">Open a log file to start monitoring</p>
               <p className="text-xs text-gray-400">or drag and drop files here</p>
-              <button
-                onClick={handleOpenFile}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-lg"
-              >
-                Open File
-              </button>
+              <div className="flex gap-3">
+                <button
+                  onClick={handleOpenFile}
+                  className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-lg flex items-center gap-2"
+                >
+                  <FolderOpen size={16} />
+                  Open File
+                </button>
+                <button
+                  onClick={() => setSSHModal(true)}
+                  className="bg-gray-800 hover:bg-gray-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-lg flex items-center gap-2"
+                >
+                  <Server size={16} />
+                  Connect via SSH
+                </button>
+              </div>
               <div className="mt-4 text-xs text-gray-400 space-y-1">
                 <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+O</kbd> Open file</p>
                 <p><kbd className="px-1.5 py-0.5 bg-gray-200 dark:bg-gray-700 rounded">{modKey}+F</kbd> Search</p>
@@ -748,20 +760,31 @@ function App() {
       </footer>
 
       {/* Global Modals - Controlled by Store */}
-      {isHighlightModalOpen && (
-        <HighlightSettings onClose={() => setHighlightModal(false)} />
-      )}
-      {isLogLevelModalOpen && (
-        <LogLevelSettings onClose={() => setLogLevelModal(false)} />
-      )}
-      {isGoToLineModalOpen && activeTab && (
-        <GoToLineModal
-          onClose={() => setGoToLineModal(false)}
-          onGoToLine={handleGoToLine}
-          maxLine={activeTab.lines.length}
-        />
-      )}
-    </div>
+      {
+        isHighlightModalOpen && (
+          <HighlightSettings onClose={() => setHighlightModal(false)} />
+        )
+      }
+      {
+        isLogLevelModalOpen && (
+          <LogLevelSettings onClose={() => setLogLevelModal(false)} />
+        )
+      }
+      {
+        isGoToLineModalOpen && activeTab && (
+          <GoToLineModal
+            onClose={() => setGoToLineModal(false)}
+            onGoToLine={handleGoToLine}
+            maxLine={activeTab.lines.length}
+          />
+        )
+      }
+      <SSHConnectionModal
+        isOpen={isSSHModalOpen}
+        onClose={() => setSSHModal(false)}
+        onConnect={addSSHTab}
+      />
+    </div >
   );
 }
 
